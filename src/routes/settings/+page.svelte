@@ -18,6 +18,7 @@
 	let loginBusy = $state(false);
 	let loginChecked = $state(false);
 	let loginError = $state('');
+	const startupLabel = $derived(core.android ? 'Start with system' : 'Start at login');
 
 	let changingRoute = $state(false);
 	let downloadWithoutProxy = $derived(core.settings?.downloadWithoutProxy ?? false);
@@ -49,7 +50,7 @@
 			loginBusy = false;
 		}
 	}
-	if (!core.android) void refreshLogin();
+	void refreshLogin();
 
 	async function setLogin(enabled: boolean) {
 		loginBusy = true;
@@ -57,7 +58,7 @@
 			login = await backend.loginSet(enabled);
 			loginChecked = login.enabled;
 			loginError = '';
-			toast.success(enabled ? 'Start at login enabled' : 'Start at login disabled');
+			toast.success(`${startupLabel} ${login.enabled ? 'enabled' : 'disabled'}`);
 		} catch (e) {
 			toast.error(e);
 			await refreshLogin();
@@ -170,26 +171,29 @@
 
 <p class="muted note">Profile-backed fields follow the active subscription or config until you edit them. The reset button returns control to the profile; click Save to apply.</p>
 
-{#if core.android}<AndroidSetup bind:settings={draft} />{:else}
-<Card title="Startup & tray">
-	<Field label="Start at login" description={login?.detail ?? 'Launch in the background and restore the previous core state.'}>
+<Card title={core.android ? 'Startup' : 'Startup & tray'}>
+	<Field label={startupLabel} description={login?.detail ?? 'Launch in the background and restore the previous core state.'}>
 		{#if login}
-			<Switch label="Start at login" bind:checked={loginChecked}
+			<Switch label={startupLabel} bind:checked={loginChecked}
 				disabled={loginBusy || !login.supported} onCheckedChange={setLogin} />
 		{:else if loginBusy}
 			<span class="muted small" role="status">Checking…</span>
 		{/if}
-		<Button icon title="Refresh login status" disabled={loginBusy} onclick={refreshLogin}><RefreshCw size={14} /></Button>
+		<Button icon title="Refresh startup status" disabled={loginBusy} onclick={refreshLogin}><RefreshCw size={14} /></Button>
 		{#if login?.needsRepair}<Button disabled={loginBusy} onclick={() => setLogin(true)}>Repair</Button>{/if}
 	</Field>
 	{#if loginError}<p class="err" role="alert">{loginError}</p>{/if}
-	<p class="muted small">Start at login applies immediately. Use the tray icon or open the app again to show the background window.</p>
-	<Field label="Close to tray" description="Hide the window when closed, keeping the core running. Choose Quit in the tray to exit. Click Save to apply.">
-		<Switch label="Close to tray" bind:checked={draft.minimizeToTray} />
-	</Field>
+	{#if core.android}
+		<p class="muted small">This switch applies immediately. Some devices also require permission to start automatically.</p>
+	{:else}
+		<p class="muted small">Start at login applies immediately. Use the tray icon or open the app again to show the background window.</p>
+		<Field label="Close to tray" description="Hide the window when closed, keeping the core running. Choose Quit in the tray to exit. Click Save to apply.">
+			<Switch label="Close to tray" bind:checked={draft.minimizeToTray} />
+		</Field>
+	{/if}
 </Card>
 
-{/if}
+{#if core.android}<AndroidSetup bind:settings={draft} />{/if}
 
 <Card title="Appearance">
 	<Field label="Theme">

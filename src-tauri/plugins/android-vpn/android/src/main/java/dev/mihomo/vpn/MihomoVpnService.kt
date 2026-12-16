@@ -31,6 +31,14 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.util.concurrent.Executors
 
+internal enum class LaunchAction { KEEP, STOP, RESTORE }
+
+internal fun launchAction(foreground: Boolean, running: Boolean, desired: () -> Boolean): LaunchAction = when {
+    foreground || running -> LaunchAction.KEEP
+    desired() -> LaunchAction.RESTORE
+    else -> LaunchAction.STOP
+}
+
 internal object RuntimeState {
     val executor = Executors.newSingleThreadExecutor()
     val generation = java.util.concurrent.atomic.AtomicLong()
@@ -38,12 +46,16 @@ internal object RuntimeState {
     @Volatile var service: MihomoVpnService? = null
     @Volatile var vpnActive = false
     @Volatile var status = JSONObject().put("running", false).put("controller", "").put("secret", "")
+    fun desired(context: Context) =
+        context.getSharedPreferences("vpn", Context.MODE_PRIVATE).getBoolean("desired", false)
     fun setDesired(context: Context, value: Boolean) {
         check(context.getSharedPreferences("vpn", Context.MODE_PRIVATE).edit().putBoolean("desired", value).commit()) { "Cannot persist VPN state" }
     }
 }
 
 class MihomoVpnService : VpnService() {
+    // Promotion covers the interval before startRuntime publishes a running status.
+    @Volatile private var foreground = false
     private var request: JSONObject? = null
     private var startedAt = 0L
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
@@ -81,6 +93,7 @@ class MihomoVpnService : VpnService() {
             .apply { if (launch != null) setContentIntent(PendingIntent.getActivity(this@MihomoVpnService, 1, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)) }.build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, notification)
+        foreground = true
     }
     private val control = Messenger(Handler(Looper.getMainLooper()) { message ->
         val reply = message.replyTo
@@ -151,6 +164,16 @@ class MihomoVpnService : VpnService() {
             RuntimeState.executor.execute { disconnect(true) }
             return START_NOT_STICKY
         }
+        if (intent?.action == RESTORE) {
+            when (launchAction(foreground, RuntimeState.status.optBoolean("running")) { RuntimeState.desired(this) }) {
+                LaunchAction.KEEP -> return START_STICKY
+                LaunchAction.STOP -> {
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
+                LaunchAction.RESTORE -> Unit // Use the same saved runtime as a sticky restart.
+            }
+        }
         promote()
         if (intent?.action == START) return START_STICKY // The UI sends configuration over the private control connection.
         RuntimeState.wantRunning.set(true)
@@ -158,8 +181,7 @@ class MihomoVpnService : VpnService() {
         RuntimeState.executor.execute {
             try {
                 if (RuntimeState.status.optBoolean("running")) return@execute
-                val desired = getSharedPreferences("vpn", MODE_PRIVATE).getBoolean("desired", false)
-                check(desired || intent?.action == SERVICE_INTERFACE) { "VPN was stopped by the user" }
+                check(RuntimeState.desired(this) || intent?.action == SERVICE_INTERFACE) { "VPN was stopped by the user" }
                 val next = JSONObject(String(saved.readFully()))
                 if (intent?.action == SERVICE_INTERFACE) {
                     check(JSONObject(Mobile.options(next.getString("yaml"))).getBoolean("enable")) {
@@ -300,7 +322,9 @@ class MihomoVpnService : VpnService() {
             RuntimeState.vpnActive = false
             RuntimeState.status = JSONObject().put("running", false).put("controller", "").put("secret", "").put("lastError", error ?: JSONObject.NULL)
             if (RuntimeState.service === this) RuntimeState.service = null
-            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foreground = false
+            stopSelf()
         }
     }
     override fun onRevoke() { RuntimeState.wantRunning.set(false); RuntimeState.generation.incrementAndGet(); RuntimeState.executor.execute { disconnect(true) } }
@@ -340,6 +364,7 @@ class MihomoVpnService : VpnService() {
     companion object {
         private const val CHANNEL = "mihomo-vpn"
         private const val STOP = "dev.mihomo.vpn.STOP"
+        const val RESTORE = "dev.mihomo.vpn.RESTORE"
         const val START = "dev.mihomo.vpn.START"
         const val CONTROL = "dev.mihomo.vpn.CONTROL"
     }

@@ -189,7 +189,34 @@ mod platform {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "android")]
+mod platform {
+    use super::*;
+    use serde_json::json;
+
+    fn boot_status(enabled: bool) -> LoginStatus {
+        LoginStatus {
+            enabled,
+            supported: true,
+            needs_repair: false,
+            detail: "After a restart, resume mihomo in the background at first unlock if it was running.".into(),
+        }
+    }
+
+    pub fn status() -> Result<LoginStatus> {
+        crate::android::call("bootStatus", json!({})).map(boot_status)
+    }
+
+    pub fn set(enabled: bool) -> Result<LoginStatus> {
+        let actual = crate::android::call("setBootEnabled", json!({ "enabled": enabled }))?;
+        if actual != enabled {
+            return Err(Error::msg("Android did not apply the startup setting."));
+        }
+        Ok(boot_status(actual))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
 mod platform {
     use super::*;
     pub fn status() -> Result<LoginStatus> {

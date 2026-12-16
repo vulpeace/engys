@@ -27,6 +27,9 @@ import org.json.JSONObject
 class ConfigArgs { var yaml: String = ""; var home: String = ""; var profileId: String = "" }
 
 @InvokeArg
+class BootArgs { var enabled: Boolean = false }
+
+@InvokeArg
 class PackageArgs { var packageName: String = "" }
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")])
@@ -70,6 +73,14 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         if (intent == null) invoke.resolve(permission()) else startActivityForResult(invoke, intent, "vpnResult")
     }
     @ActivityCallback fun vpnResult(invoke: Invoke, result: ActivityResult) { invoke.resolve(permission()) }
+    @Command fun bootStatus(invoke: Invoke) = work(invoke) {
+        invoke.resolveObject(BootReceiver.enabled(activity))
+    }
+    @Command fun setBootEnabled(invoke: Invoke) = work(invoke) {
+        val args = invoke.parseArgs(BootArgs::class.java)
+        BootReceiver.setEnabled(activity, args.enabled)
+        invoke.resolveObject(BootReceiver.enabled(activity))
+    }
     @Command fun setupStatus(invoke: Invoke) {
         invoke.resolve(JSObject().apply {
             put("supported", true)

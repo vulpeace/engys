@@ -6,7 +6,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
+        <receiver android:name="dev.mihomo.vpn.BootReceiver"
+            android:process=":vpn" android:enabled="false" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
         <service android:name="dev.mihomo.vpn.MihomoVpnService"
             android:process=":vpn" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE"
             android:foregroundServiceType="specialUse" android:stopWithTask="false">
