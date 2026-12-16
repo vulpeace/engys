@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "engys",
+        "additionalBrowserArgs": "--disable-gpu --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
         "visible": false,
         "width": 1180,
         "height": 760,
